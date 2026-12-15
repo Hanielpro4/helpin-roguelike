@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Helping Roguelike</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #17161c; color: #ecebf2; font-family: system-ui, sans-serif; display: flex; align-items: center; justify-content: center; }
+</style>
+</head>
+<body>
+<p>Cargando…</p>
+<script>
+// Dentro de la app: si hay internet carga la última versión publicada; si no, usa la copia incluida en el APK.
+// TU_USUARIO y TU_REPO los reemplaza el workflow automáticamente al construir el APK.
+const REMOTE = 'https://TU_USUARIO.github.io/TU_REPO/game.html';
+const go = u => location.replace(u);
+if (location.hostname !== 'localhost' || REMOTE.includes('TU_USUARIO')) {
+  go('game.html');
+} else {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 3000);
+  fetch(REMOTE, { cache: 'no-store', signal: ctl.signal })
+    .then(r => go(r.ok ? REMOTE : 'game.html'))
+    .catch(() => go('game.html'))
+    .finally(() => clearTimeout(timer));
+}
+</script>
+</body>
+</html>
