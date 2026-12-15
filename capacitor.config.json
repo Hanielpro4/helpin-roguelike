@@ -1,0 +1,10 @@
+{
+  "appId": "com.helping.roguelike",
+  "appName": "Helping Roguelike",
+  "webDir": "www",
+  "backgroundColor": "#17161c",
+  "server": {
+    "androidScheme": "https",
+    "allowNavigation": ["*.github.io"]
+  }
+}
