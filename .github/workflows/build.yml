@@ -22,6 +22,11 @@ jobs:
       url: ${{ steps.deploy.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - name: Preparar carpeta www
+        run: |
+          rm -rf www
+          mkdir www
+          cp index.html game.html three.min.js www/
       - uses: actions/upload-pages-artifact@v3
         with:
           path: www
@@ -32,6 +37,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Preparar carpeta www
+        run: |
+          rm -rf www
+          mkdir www
+          cp index.html game.html three.min.js www/
       - uses: actions/setup-node@v4
         with:
           node-version: 20
