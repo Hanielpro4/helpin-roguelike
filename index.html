@@ -5,19 +5,42 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Helping Roguelike</title>
 <style>
-  html, body { margin: 0; height: 100%; background: #17161c; color: #ecebf2; font-family: system-ui, sans-serif; display: flex; align-items: center; justify-content: center; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: #17161c; color: #ecebf2; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
+  body { display: flex; align-items: center; justify-content: center; padding: 16px; }
+  #load { opacity: .8; letter-spacing: 2px; }
+  #upd { display: none; width: min(92vw, 420px); padding: 20px; text-align: center; background: #22212a; border: 1px solid rgba(255,255,255,.16); border-radius: 14px; }
+  #upd h2 { margin: 0 0 8px; font-size: 22px; }
+  #upd p { margin: 6px 0; font-size: 14px; opacity: .9; line-height: 1.4; }
+  #notes { white-space: pre-line; font-size: 12px; opacity: .75; max-height: 90px; overflow: auto; }
+  #bar { display: none; height: 10px; margin: 14px 0 4px; border-radius: 5px; background: rgba(255,255,255,.14); overflow: hidden; }
+  #bar i { display: block; height: 100%; width: 0; background: linear-gradient(#ff8a3d, #e5481f); transition: width .15s; }
+  .row { display: flex; gap: 10px; margin-top: 14px; justify-content: center; flex-wrap: wrap; }
+  button { font: inherit; font-weight: 700; padding: 11px 20px; border-radius: 10px; border: 0; color: #fff; cursor: pointer; background: #e5481f; }
+  button.ghost { background: rgba(255,255,255,.12); border: 1px solid rgba(255,255,255,.3); }
 </style>
 </head>
 <body>
-<p>Cargando…</p>
+<p id="load">Cargando…</p>
+<div id="upd">
+  <h2>Nueva versión disponible</h2>
+  <p id="msg"></p>
+  <p id="notes"></p>
+  <div id="bar"><i id="fill"></i></div>
+  <p id="status"></p>
+  <div class="row" id="row"></div>
+</div>
 <script>
-// Dentro de la app: si hay internet carga la última versión publicada; si no, usa la copia incluida en el APK.
-// TU_USUARIO y TU_REPO los reemplaza el workflow automáticamente al construir el APK.
+// TU_USUARIO y TU_REPO los reemplaza el workflow automaticamente al construir el APK.
+const REPO = 'TU_USUARIO/TU_REPO';
 const REMOTE = 'https://TU_USUARIO.github.io/TU_REPO/game.html';
+const PLACEHOLDER = REPO.startsWith('TU_' + 'USUARIO');
+
+const $ = id => document.getElementById(id);
 const go = u => location.replace(u);
-if (location.hostname !== 'localhost' || REMOTE.includes('TU_USUARIO')) {
-  go('game.html');
-} else {
+
+// Abre el juego: la ultima version publicada si hay internet, o la copia del APK si no.
+function launch() {
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 3000);
   fetch(REMOTE, { cache: 'no-store', signal: ctl.signal })
@@ -25,6 +48,110 @@ if (location.hostname !== 'localhost' || REMOTE.includes('TU_USUARIO')) {
     .catch(() => go('game.html'))
     .finally(() => clearTimeout(timer));
 }
+
+// Busca un APK mas nuevo en la ultima version publicada en GitHub Releases.
+async function checkUpdate() {
+  const cap = window.Capacitor;
+  if (!cap || !cap.Plugins || !cap.Plugins.App) return null;
+  const info = await cap.Plugins.App.getInfo();
+  const mine = parseInt(info.build, 10) || 0;
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 4000);
+  try {
+    const r = await fetch('https://api.github.com/repos/' + REPO + '/releases/tags/latest', {
+      cache: 'no-store', signal: ctl.signal, headers: { Accept: 'application/vnd.github+json' }
+    });
+    if (!r.ok) return null;
+    const j = await r.json();
+    const m = /versionCode=(\d+)/.exec(j.body || '');
+    const asset = (j.assets || []).find(a => /\.apk$/i.test(a.name));
+    if (!m || !asset) return null;
+    const latest = +m[1];
+    if (latest <= mine) return null;
+    return {
+      latest, mine, url: asset.browser_download_url, size: asset.size || 0,
+      notes: (j.body || '').replace(/versionCode=\d+/, '').trim()
+    };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+function buttons(list) {
+  const row = $('row');
+  row.innerHTML = '';
+  list.forEach(([label, fn, ghost]) => {
+    const b = document.createElement('button');
+    b.textContent = label;
+    if (ghost) b.className = 'ghost';
+    b.onclick = fn;
+    row.appendChild(b);
+  });
+}
+
+function showUpdate(u) {
+  $('load').style.display = 'none';
+  $('upd').style.display = 'block';
+  const mb = u.size ? ' (' + (u.size / 1048576).toFixed(1).replace('.', ',') + ' MB)' : '';
+  $('msg').textContent = 'Hay una actualización de Helping Roguelike' + mb + '. ¿Quieres descargarla e instalarla ahora?';
+  $('notes').textContent = u.notes;
+  $('status').textContent = '';
+  $('bar').style.display = 'none';
+  buttons([['Instalar', () => install(u)], ['Más tarde', launch, true]]);
+}
+
+let busy = false;
+async function install(u) {
+  const P = window.Capacitor.Plugins;
+  busy = true;
+  $('bar').style.display = 'block';
+  $('fill').style.width = '0';
+  $('status').textContent = 'Descargando…';
+  buttons([]);
+  try {
+    await P.Filesystem.addListener('progress', p => {
+      if (busy && p.contentLength > 0) {
+        const f = Math.min(1, p.bytes / p.contentLength);
+        $('fill').style.width = (f * 100) + '%';
+        $('status').textContent = 'Descargando… ' + Math.round(f * 100) + '%';
+      }
+    });
+    const res = await P.Filesystem.downloadFile({
+      url: u.url, path: 'helping-roguelike-update.apk', directory: 'CACHE', progress: true, recursive: true
+    });
+    busy = false;
+    $('fill').style.width = '100%';
+    $('status').textContent = 'Listo. Android te va a preguntar si quieres instalarla. Si te pide permiso para instalar desde esta app, acéptalo y vuelve a tocar Instalar.';
+    buttons([['Instalar', () => openInstaller(res.path)], ['Continuar sin instalar', launch, true]]);
+    await openInstaller(res.path);
+  } catch (e) {
+    fail(u, e);
+  }
+}
+
+async function openInstaller(path) {
+  try {
+    await window.Capacitor.Plugins.FileOpener.open({
+      filePath: path, contentType: 'application/vnd.android.package-archive', openWithDefault: true
+    });
+  } catch (e) {
+    $('status').textContent = 'No se pudo abrir el instalador: ' + (e && e.message ? e.message : e);
+  }
+}
+
+function fail(u, e) {
+  busy = false;
+  $('bar').style.display = 'none';
+  $('status').textContent = 'No se pudo descargar aquí (' + (e && e.message ? e.message : e) + '). Puedes descargarla con el navegador.';
+  buttons([['Descargar con el navegador', () => { location.href = u.url; }], ['Continuar sin instalar', launch, true]]);
+}
+
+(async function main() {
+  if (location.hostname !== 'localhost' || PLACEHOLDER) return go('game.html');
+  let u = null;
+  try { u = await checkUpdate(); } catch (e) { u = null; }
+  if (u) showUpdate(u); else launch();
+})();
 </script>
 </body>
 </html>

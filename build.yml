@@ -35,6 +35,11 @@ jobs:
 
   apk:
     runs-on: ubuntu-latest
+    env:
+      RUN: ${{ github.run_number }}
+      KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+      KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+      COMMIT_MSG: ${{ github.event.head_commit.message }}
     steps:
       - uses: actions/checkout@v4
       - name: Preparar carpeta www
@@ -51,7 +56,7 @@ jobs:
           java-version: 17
       - name: Configurar la direccion de actualizaciones
         run: |
-          sed -i "s#TU_USUARIO#${GITHUB_REPOSITORY_OWNER,,}#; s#TU_REPO#${GITHUB_REPOSITORY#*/}#" www/index.html
+          sed -i "s#TU_USUARIO#${GITHUB_REPOSITORY_OWNER,,}#g; s#TU_REPO#${GITHUB_REPOSITORY#*/}#g" www/index.html
           grep -n "github.io" www/index.html
       - run: npm install
       - name: Crear proyecto Android
@@ -59,6 +64,15 @@ jobs:
           npx cap add android
           sed -i 's/android:name=".MainActivity"/android:name=".MainActivity" android:screenOrientation="sensorLandscape"/' android/app/src/main/AndroidManifest.xml
           sed -i 's#<item name="windowNoTitle">true</item>#<item name="windowNoTitle">true</item>\n        <item name="android:windowFullscreen">true</item>#' android/app/src/main/res/values/styles.xml
+          sed -i 's#</manifest>#    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n</manifest>#' android/app/src/main/AndroidManifest.xml
+          sed -i "s/versionCode 1/versionCode ${RUN}/; s/versionName \"1.0\"/versionName \"1.0.${RUN}\"/" android/app/build.gradle
+          if [ -n "$KS_B64" ] && [ -n "$KS_PASS" ]; then
+            echo "$KS_B64" | base64 -d > "$GITHUB_WORKSPACE/helping.p12"
+            echo "KS_FILE=$GITHUB_WORKSPACE/helping.p12" >> "$GITHUB_ENV"
+            sed -i 's/^    buildTypes {/    signingConfigs {\n        debug {\n            storeFile file(System.getenv("KS_FILE"))\n            storePassword System.getenv("KS_PASS")\n            keyAlias "helping"\n            keyPassword System.getenv("KS_PASS")\n            storeType "pkcs12"\n        }\n    }\n    buildTypes {/' android/app/build.gradle
+          else
+            echo "::warning::Faltan los secretos KEYSTORE_BASE64 y KEYSTORE_PASSWORD. El APK se firma con una llave temporal y NO podra actualizarse encima de otro."
+          fi
           npx cap sync android
       - name: Compilar APK
         run: |
@@ -74,5 +88,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          printf 'versionCode=%s\n%s\n' "$RUN" "$COMMIT_MSG" > notes.txt
           gh release delete latest -y --cleanup-tag || true
-          gh release create latest helping-roguelike.apk --title "Helping Roguelike (última versión)" --notes "Descarga helping-roguelike.apk e instálalo. El juego se actualiza solo cuando abres la app con internet." --latest
+          gh release create latest helping-roguelike.apk --title "Helping Roguelike v${RUN}" --notes-file notes.txt --latest
