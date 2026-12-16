@@ -24,9 +24,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Preparar carpeta www
         run: |
-          rm -rf www
-          mkdir www
-          cp index.html game.html three.min.js www/
+          if [ -f juego.zip ]; then
+            rm -rf www icons
+            unzip -q juego.zip
+          else
+            rm -rf www
+            mkdir www
+            cp index.html game.html three.min.js www/
+          fi
       - uses: actions/upload-pages-artifact@v3
         with:
           path: www
@@ -44,9 +49,14 @@ jobs:
       - uses: actions/checkout@v4
       - name: Preparar carpeta www
         run: |
-          rm -rf www
-          mkdir www
-          cp index.html game.html three.min.js www/
+          if [ -f juego.zip ]; then
+            rm -rf www icons
+            unzip -q juego.zip
+          else
+            rm -rf www
+            mkdir www
+            cp index.html game.html three.min.js www/
+          fi
       - uses: actions/setup-node@v4
         with:
           node-version: 20
@@ -62,6 +72,10 @@ jobs:
       - name: Crear proyecto Android
         run: |
           npx cap add android
+          if [ -d icons ]; then
+            cp -r icons/* android/app/src/main/res/
+            sed -i 's/#FFFFFF/#1B1A22/' android/app/src/main/res/values/ic_launcher_background.xml
+          fi
           sed -i 's/android:name=".MainActivity"/android:name=".MainActivity" android:screenOrientation="sensorLandscape"/' android/app/src/main/AndroidManifest.xml
           sed -i 's#<item name="windowNoTitle">true</item>#<item name="windowNoTitle">true</item>\n        <item name="android:windowFullscreen">true</item>#' android/app/src/main/res/values/styles.xml
           sed -i 's#</manifest>#    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n</manifest>#' android/app/src/main/AndroidManifest.xml
