@@ -1,0 +1,44 @@
+name: APK Godot
+on:
+  workflow_dispatch:
+  push:
+    paths: [godot.zip, .github/workflows/godot.yml]
+permissions:
+  contents: write
+jobs:
+  godot:
+    runs-on: ubuntu-22.04
+    env:
+      BASE: https://github.com/godotengine/godot/releases/download/3.6.3-stable
+      KS_B64: ${{ secrets.KEYSTORE_BASE64 }}
+      KS_PASS: ${{ secrets.KEYSTORE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: '17' }
+      - name: Descargar Godot y plantillas
+        run: |
+          wget -q $BASE/Godot_v3.6.3-stable_linux_headless.64.zip $BASE/Godot_v3.6.3-stable_export_templates.tpz
+          unzip -q Godot_v3.6.3-stable_linux_headless.64.zip
+          mv Godot_v3.6.3-stable_linux_headless.64 godot
+          unzip -q Godot_v3.6.3-stable_export_templates.tpz
+          mkdir -p ~/.local/share/godot/templates
+          mv templates ~/.local/share/godot/templates/3.6.3.stable
+      - name: Preparar proyecto y firma
+        run: |
+          unzip -q godot.zip
+          echo "$KS_B64" | base64 -d > /tmp/key.p12
+          sed -i "s|CLAVE|$KS_PASS|; s|version/code=1|version/code=${{ github.run_number }}|" helping_roguelike/export_presets.cfg
+          mkdir -p ~/.config/godot
+          printf '[gd_resource type="EditorSettings" format=2]\n\n[resource]\nexport/android/android_sdk_path = "%s"\nexport/android/debug_keystore = "/tmp/key.p12"\nexport/android/debug_keystore_user = "helping"\nexport/android/debug_keystore_pass = "%s"\n' "$ANDROID_HOME" "$KS_PASS" > ~/.config/godot/editor_settings-3.tres
+      - name: Exportar APK
+        run: |
+          timeout 300 ./godot --path helping_roguelike --editor --quit || true
+          ./godot --path helping_roguelike --export-debug Android "$PWD/helping-roguelike-godot.apk"
+          test -s helping-roguelike-godot.apk
+      - name: Publicar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete godot -y --cleanup-tag || true
+          gh release create godot helping-roguelike-godot.apk --title "Version Godot (prueba)" --notes "APK de prueba" --prerelease
